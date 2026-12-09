@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>OIH ID Designer – v86.9.6</title>
+<title>OIH ID Designer – v86.9.7</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&display=swap" rel="stylesheet">
 
 <style>
@@ -27,23 +27,26 @@ body { margin: 0; font-family: 'Inter', sans-serif; background: var(--bg-dark); 
     position: relative;
     width: 200px; height: 150px;
     display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
 }
 
 .scanner-logo { width: 120px; opacity: 0.4; }
 
 .scanner-line {
     position: absolute;
+    top: 0;
     width: 160px; height: 3px;
     background: var(--gold);
     box-shadow: 0 0 15px var(--gold), 0 0 30px var(--gold);
     z-index: 10;
-    animation: scanMove 2s ease-in-out infinite;
+    will-change: transform, opacity;
+    animation: scanMove 1.8s ease-in-out infinite;
 }
 
 @keyframes scanMove {
-    0% { top: 10%; opacity: 0; }
-    50% { opacity: 1; }
-    100% { top: 90%; opacity: 0; }
+    0% { transform: translateY(15px); opacity: 0.2; }
+    50% { transform: translateY(132px); opacity: 1; }
+    100% { transform: translateY(15px); opacity: 0.2; }
 }
 
 #prog-text {
@@ -167,7 +170,7 @@ canvas {
         border: none !important; 
         margin: 0 !important; 
         width: 100% !important;
-        page-break-after: always !important; /* This forces the back to the next page */
+        page-break-after: always !important;
     }
 
     /* PAGE 2: Back Canvas */
@@ -176,7 +179,7 @@ canvas {
         border: none !important; 
         margin: 0 !important; 
         width: 100% !important;
-        page-break-before: avoid !important; /* Prevents the blank gap */
+        page-break-before: avoid !important;
     }
 }
 </style>
@@ -188,7 +191,7 @@ canvas {
         <div class="scanner-line"></div>
         <img src="ui_logo.png" class="scanner-logo">
     </div>
-    <div id="prog-text">0%</div>
+    <div id="prog-text">OIH AI 0%</div>
     <div class="scan-msg">REMOVING BACKGROUND</div>
 </div>
 
@@ -427,8 +430,20 @@ async function removeBackgroundAI() {
     const pText = document.getElementById('prog-text');
     if (loader.style.display === 'flex') return;
 
-    pText.innerText = 'Loading model…';
+    let currentPct = 1;
+    pText.innerText = 'OIH AI 1%';
     loader.style.display = 'flex';
+
+    // Smooth ticker keeps progress advancing during cached model loads & WASM inference
+    const simTimer = setInterval(() => {
+        if (currentPct < 96) {
+            currentPct += (currentPct < 45) ? 3 : (currentPct < 80 ? 2 : 1);
+            pText.innerText = 'OIH AI ' + currentPct + '%';
+        }
+    }, 180);
+
+    // Yield two animation frames so the overlay & GPU scanner animation start cleanly
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
     let imageUrl;
     try {
@@ -439,10 +454,18 @@ async function removeBackgroundAI() {
         const output = await removeBackground(file, {
             progress: (_key, current, total) => {
                 if (total > 0) {
-                    pText.innerText = 'OIH AI ' + Math.min(100, Math.round(100 * current / total)) + '%';
+                    // Map real download progress to 1%–60% so inference still animates 60%–99%
+                    const realPct = Math.round((current / total) * 60);
+                    if (realPct > currentPct) {
+                        currentPct = realPct;
+                        pText.innerText = 'OIH AI ' + currentPct + '%';
+                    }
                 }
             }
         });
+
+        clearInterval(simTimer);
+        pText.innerText = 'OIH AI 100%';
 
         imageUrl = URL.createObjectURL(output);
         const image = new Image();
@@ -454,10 +477,13 @@ async function removeBackgroundAI() {
         photoRatio = image.naturalWidth / image.naturalHeight;
         photoPos.h = photoPos.w / photoRatio;
         draw();
+
+        await new Promise(r => setTimeout(r, 250));
     } catch (error) {
         console.error('Background removal failed.', error);
         alert("Background removal failed. Please check your connection and try again.");
     } finally {
+        clearInterval(simTimer);
         if (imageUrl) URL.revokeObjectURL(imageUrl);
         loader.style.display = 'none';
     }
@@ -470,7 +496,6 @@ function saveAsPNG() {
     const name = (fn.value || "ID").trim().replace(/\s+/g, '_');
     const id = (idn.value || "000").trim().replace(/\s+/g, '_');
 
-    // Create just ONE link for the Front Canvas (fc)
     const link = document.createElement('a');
     link.download = `${name}_${id}_Front.png`;
     link.href = fc.toDataURL("image/png");
